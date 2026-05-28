@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resource Monitor</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body>
+
+<div class="app">
+  <header class="header">
+    <h1>Resource Monitor</h1>
+    <div class="header-right">
+      <span id="status" class="status offline">● Disconnected</span>
+      <span id="clock" class="clock"></span>
+    </div>
+  </header>
+
+  <main class="dashboard">
+    <div class="card gauge-card">
+      <div class="card-title">CPU</div>
+      <div id="cpuGauge" class="chart-gauge"></div>
+      <div class="card-sub" id="cpuModel">--</div>
+    </div>
+
+    <div class="card gauge-card">
+      <div class="card-title">Memory</div>
+      <div id="memGauge" class="chart-gauge"></div>
+      <div class="card-sub" id="memDetail">--</div>
+    </div>
+
+    <div class="card metric-card download">
+      <div class="card-title">Network ↓ Download</div>
+      <div class="metric-value" id="netDown">0 B/s</div>
+      <div class="card-sub">Total: <span id="netDownTotal">0 B</span></div>
+    </div>
+
+    <div class="card metric-card upload">
+      <div class="card-title">Network ↑ Upload</div>
+      <div class="metric-value" id="netUp">0 B/s</div>
+      <div class="card-sub">Total: <span id="netUpTotal">0 B</span></div>
+    </div>
+
+    <div class="card chart-card span-2">
+      <div class="card-title">CPU History</div>
+      <div id="cpuHistory" class="chart-wide"></div>
+    </div>
+
+    <div class="card chart-card span-2">
+      <div class="card-title">Memory History</div>
+      <div id="memHistory" class="chart-wide"></div>
+    </div>
+
+    <div class="card chart-card">
+      <div class="card-title">Disk Usage</div>
+      <div id="diskChart" class="chart-wide"></div>
+    </div>
+
+    <div class="card table-card">
+      <div class="card-title">Top Processes</div>
+      <div class="table-wrap">
+        <table id="procTable">
+          <thead>
+            <tr><th>PID</th><th>Name</th><th>CPU%</th><th>Memory</th><th>State</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+(function() {
+  // ── DOM refs ──────────────────────────────────────────────
+  const $status = document.getElementById('status');
+  const $clock = document.getElementById('clock');
+  const $cpuModel = document.getElementById('cpuModel');
+  const $memDetail = document.getElementById('memDetail');
+  const $netDown = document.getElementById('netDown');
+  const $netUp = document.getElementById('netUp');
+  const $netDownTotal = document.getElementById('netDownTotal');
+  const $netUpTotal = document.getElementById('netUpTotal');
+  const $procBody = document.querySelector('#procTable tbody');
+
+  // ── ECharts init ──────────────────────────────────────────
+  const cpuGauge = echarts.init(document.getElementById('cpuGauge'));
+  const memGauge = echarts.init(document.getElementById('memGauge'));
+  const cpuHistory = echarts.init(document.getElementById('cpuHistory'));
+  const memHistory = echarts.init(document.getElementById('memHistory'));
+  const diskChart = echarts.init(document.getElementById('diskChart'));
+
+  // ── Gauge options ─────────────────────────────────────────
+  function gaugeOpt(color) {
+    return {
+      series: [{
+        type: 'gauge', radius: '85%', center: ['50%', '55%'],
+        startAngle: 210, endAngle: -30,
+        min: 0, max: 100,
+        axisLine: { show: true, lineStyle: { width: 16, color: [[0.3, '#3fb950'],[0.7, '#d29922'],[1, '#f85149']] } },
+        axisTick: { show: false },
+        splitLine: { show: false },
+        axisLabel: { show: false },
+        pointer: { length: '60%', width: 6, itemStyle: { color: color || '#c9d1d9' } },
+        detail: { fontSize: 28, fontWeight: 'bold', color: '#e6edf3', offsetCenter: [0, '60%'], formatter: '{value}%' },
+        data: [{ value: 0 }]
+      }]
+    };
+  }
+
+  // ── Line chart options ────────────────────────────────────
+  function lineOpt(color, unit) {
+    return {
+      grid: { left: 50, right: 20, top: 20, bottom: 30 },
+      xAxis: { type: 'category', data: [], axisLabel: { color: '#8b949e', fontSize: 10 }, axisLine: { lineStyle: { color: '#30363d' } } },
+      yAxis: { type: 'value', max: 100, axisLabel: { color: '#8b949e', formatter: v => v + (unit||'%') }, splitLine: { lineStyle: { color: '#21262d' } } },
+      series: [{
+        type: 'line', data: [], smooth: true, symbol: 'none',
+        lineStyle: { color: color, width: 2 },
+        areaStyle: { color: new echarts.graphic.LinearGradient(0,0,0,1,
+          [{offset:0, color: color},{offset:1, color: 'rgba(0,0,0,0)'}]) }
+      }]
+    };
+  }
+
+  // ── Install charts ────────────────────────────────────────
+  cpuGauge.setOption(gaugeOpt('#58a6ff'));
+  memGauge.setOption(gaugeOpt('#d29922'));
+  cpuHistory.setOption(lineOpt('#58a6ff', '%'));
+  memHistory.setOption(lineOpt('#d29922', '%'));
+
+  // ── Disk chart (bar) ──────────────────────────────────────
+  diskChart.setOption({
+    grid: { left: 80, right: 20, top: 10, bottom: 20 },
+    xAxis: { type: 'value', max: 100, axisLabel: { color: '#8b949e', formatter: v => v+'%' }, splitLine: { lineStyle: { color: '#21262d' } } },
+    yAxis: { type: 'category', data: [], axisLabel: { color: '#8b949e', width: 70, overflow: 'truncate' }, axisLine: { lineStyle: { color: '#30363d' } } },
+    series: [{
+      type: 'bar', data: [], barWidth: 18,
+      itemStyle: { borderRadius: [0,4,4,0], color: '#7ee787' },
+      label: { show: true, position: 'right', color: '#8b949e', formatter: p => p.value.toFixed(1)+'%' }
+    }]
+  });
+
+  // ── Window resize ─────────────────────────────────────────
+  window.addEventListener('resize', () => {
+    [cpuGauge,memGauge,cpuHistory,memHistory,diskChart].forEach(c => c.resize());
+  });
+
+  // ── Clock ─────────────────────────────────────────────────
+  function tick() {
+    $clock.textContent = new Date().toLocaleTimeString();
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  // ── Data buffers ──────────────────────────────────────────
+  const CPU_HIST = 60;
+  var cpuHistData = [], cpuHistLabels = [], memHistData = [], memHistLabels = [];
+
+  // ── Format helpers ────────────────────────────────────────
+  function fmtBytes(b) {
+    if (b == null || b === 0) return '0 B';
+    var u = ['B','KB','MB','GB','TB'], i = Math.floor(Math.log(b)/Math.log(1024));
+    return (b/Math.pow(1024,i)).toFixed(1) + ' ' + u[Math.min(i,u.length-1)];
+  }
+  function fmtSpeed(bps) {
+    return fmtBytes(bps) + '/s';
+  }
+
+  // ── Update UI on WS message ───────────────────────────────
+  function update(m) {
+    // Gauges
+    cpuGauge.setOption({ series: [{ data: [{ value: +m.cpu.usage.toFixed(1) }] }] });
+    memGauge.setOption({ series: [{ data: [{ value: +m.memory.usage.toFixed(1) }] }] });
+    $cpuModel.textContent = (m.cpu.model||'') + ' · ' + (m.cpu.cores||'') + ' cores';
+    $memDetail.textContent = fmtBytes(m.memory.used) + ' / ' + fmtBytes(m.memory.total);
+
+    // Network
+    $netDown.textContent = fmtSpeed(m.network.downloadSpeed);
+    $netUp.textContent = fmtSpeed(m.network.uploadSpeed);
+    $netDownTotal.textContent = fmtBytes(m.network.downloadBytes);
+    $netUpTotal.textContent = fmtBytes(m.network.uploadBytes);
+
+    // History
+    var t = new Date(m.timestamp).toLocaleTimeString();
+    cpuHistLabels.push(t); cpuHistData.push(+m.cpu.usage.toFixed(1));
+    memHistLabels.push(t); memHistData.push(+m.memory.usage.toFixed(1));
+    if (cpuHistLabels.length > CPU_HIST) { cpuHistLabels.shift(); cpuHistData.shift(); }
+    if (memHistLabels.length > CPU_HIST) { memHistLabels.shift(); memHistData.shift(); }
+    cpuHistory.setOption({ xAxis: { data: cpuHistLabels }, series: [{ data: cpuHistData }] });
+    memHistory.setOption({ xAxis: { data: memHistLabels }, series: [{ data: memHistData }] });
+
+    // Disks
+    if (m.disks && m.disks.length) {
+      var dMounts = m.disks.map(function(d){return d.mount;});
+      var dValues = m.disks.map(function(d){return +d.usage.toFixed(1);});
+      diskChart.setOption({ yAxis: { data: dMounts }, series: [{ data: dValues }] });
+    }
+
+    // Processes
+    var rows = '';
+    if (m.processes && m.processes.length) {
+      m.processes.forEach(function(p){
+        rows += '<tr><td>'+p.pid+'</td><td>'+p.name+'</td><td>'+p.cpuUsage.toFixed(1)+'</td><td>'+fmtBytes(p.memoryBytes)+'</td><td>'+p.state+'</td></tr>';
+      });
+    }
+    $procBody.innerHTML = rows || '<tr><td colspan="5">No data</td></tr>';
+  }
+
+  // ── WebSocket ─────────────────────────────────────────────
+  function connect() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    var ws = new WebSocket(proto + '//' + location.host + '/ws/metrics');
+
+    ws.onopen = function() {
+      $status.textContent = '● Online';
+      $status.className = 'status online';
+    };
+
+    ws.onmessage = function(e) {
+      try { update(JSON.parse(e.data)); } catch(ex) {}
+    };
+
+    ws.onclose = function() {
+      $status.textContent = '● Reconnecting...';
+      $status.className = 'status offline';
+      setTimeout(connect, 3000);
+    };
+
+    ws.onerror = function() { ws.close(); };
+  }
+
+  connect();
+})();
+</script>
+</body>
+</html>

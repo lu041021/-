@@ -1,0 +1,16 @@
+# Maven
+backend/target/
+*.jar
+!backend/target/*.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.log
